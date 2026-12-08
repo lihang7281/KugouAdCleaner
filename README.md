@@ -2,7 +2,7 @@
 
 一个面向酷狗音乐 Android 客户端的 LSPosed 模块，用来关掉客户端里的各类广告，顺便可以自定义顶部和底部导航栏，并在金币中心自动完成签到和领取。
 
-模块内部名称仍然是「酷狗去广Ruizi版」，包名 `com.ruizi.kugouad`，当前版本 1.2.0。
+模块内部名称仍然是「酷狗去广Ruizi版」，包名 `com.ruizi.kugouad`，当前版本 1.2.0（versionCode 3）。
 
 ## 功能
 
@@ -31,123 +31,237 @@
 - 可以设置酷狗启动后每天自动进入一次金币中心。
 - 设置页有「立即执行一次」按钮，随时手动触发。
 
-## 支持版本
+## 适配范围
 
 | 项目 | 内容 |
 | --- | --- |
-| 酷狗音乐 | `com.kugou.android` 20.9.3（versionCode 20933） |
-| 作用域 | `com.kugou.android` 主进程 |
+| 酷狗音乐 | `com.kugou.android` 20.9.3（versionCode 20933），只适配这一个版本 |
 | 模块包名 | `com.ruizi.kugouad` |
+| 注入进程 | 只注入 `com.kugou.android` 主进程 |
+| Android 版本 | `minSdk 24`、`targetSdk 35`，Android 8.0 及以上可以安装 |
+| 机型与 CPU | 模块是纯 Kotlin/Java，没有 native 库，不挑 arm64/armeabi 架构 |
+| 其他酷狗版本 | 不支持，混淆名一变就会失效 |
 
-只在这个版本上做过适配。酷狗升级后混淆名会变，hook 可能失效，处理办法见下面的常见问题。
+关于机型：代码层面没有机型限制，但作者只在有限的设备上装过，没有做大规模机型测试。老系统、定制 ROM、厂商改过的 LSPosed 环境都可能出现差异，遇到问题按后面的排查步骤看日志。
 
 ## 环境要求
 
-- 手机已 root，能正常使用 LSPosed。
-- LSPosed 支持 Modern API 102（`xposedminversion` 为 102）。
-- Android 8.0（API 24）及以上。
-- 模块本身不含 native 库，arm64-v8a、armeabi-v7a 都能用。
-- 金币中心需要登录酷狗账号。
+### 必须满足
 
-## 编译
+1. 手机已经 Root。Magisk、KernelSU、APatch 这类能装 LSPosed 的方案都可以。
+2. 已安装并激活 LSPosed，且 LSPosed 要支持 Modern API 102。模块 Manifest 里的 `xposedminversion` 是 102，LSPosed 版本太旧会在模块列表里提示 API 不兼容，升级 LSPosed 即可。
+3. 手机里装了酷狗音乐 20.9.3（20933）。
 
-需要 JDK 17 或 21、Android SDK 35。JDK 24 不在 Gradle 8.9 的支持范围内，别用。
+### 不支持的方案
 
-用 Android Studio 打开工程直接构建也可以，命令行方式：
+- 没有免 Root 方案。
+- 不支持 VirtualXposed、太极、双开空间这类虚拟环境，模块没有做过适配。
+- 不支持 EdXposed 等只提供旧 API 的框架。
+
+### 可选工具
+
+- ADB 和 USB 调试。用来装 APK、强停酷狗、抓日志，不装也能用，只是排查会麻烦。
+- Root 文件管理器。用来删日志和缓存标记，不是必需。
+
+## 安装前检查
+
+这三步都确认了再往下装，能省掉大部分「装了没效果」的问题。
+
+### 1. 确认 Root 可用
 
 ```bash
-# Windows
-gradlew.bat :app:assembleDebug
-
-# macOS / Linux
-./gradlew :app:assembleDebug
+adb shell su -c id
 ```
 
-产物在 `app/build/outputs/apk/debug/app-debug.apk`。
+看到 `uid=0(root)` 才算有 Root。没有这一行，先解决 Root，再谈模块。
 
-首次构建会从 `https://api.xposed.info/` 下载 Xposed API 82，只参与编译，不会打进 APK。仓库不带签名配置，debug 包用本机 debug 密钥签名；要发 release 包请自己在 `app/build.gradle.kts` 里补 `signingConfigs`，不要把密钥提交上来。
+### 2. 确认 LSPosed 已激活
 
-## 安装与启用
+打开 LSPosed 管理器，首页应该显示已激活，而不是提示框架未安装。模块页面能正常列出已安装模块，说明 LSPosed 工作正常。
 
-仓库的 Releases 页面提供已经编译好的 APK。也可以按上面的编译方法自己构建。
+### 3. 确认酷狗版本
 
-1. 安装 APK：
+在酷狗里进「设置 → 关于」，版本号应该是 20.9.3。也可以用命令：
 
-   ```bash
-   adb install -r app-debug.apk
-   ```
+```bash
+adb shell dumpsys package com.kugou.android | findstr versionName
+```
 
-   或者把 APK 传到手机，用文件管理器安装。
+Windows 用 `findstr`，macOS/Linux 把 `findstr` 换成 `grep`。输出里应该有 `versionName=20.9.3`。版本不对就别装了，hook 目标对不上。
 
-2. 打开 LSPosed，进入「模块」，找到「酷狗去广Ruizi版」，打开「启用模块」。
+## 安装模块 APK
 
-3. 进入模块的「作用域」，勾选「酷狗音乐」（`com.kugou.android`）。Manifest 里已经声明了 `xposedscope`，一般默认就会勾上，装完新版本后建议再确认一次。
+### 方式一：ADB
 
-4. 强制停止酷狗：
+```bash
+adb install -r KugouAdCleaner-1.2.0.apk
+```
 
-   ```bash
-   adb shell am force-stop com.kugou.android
-   ```
+看到 `Success` 即安装成功。
 
-   或者在系统设置里强行停止。
+### 方式二：手机直接装
 
-5. 重新打开酷狗。启动后模块会自动读取开关，不需要额外操作。
+把 APK 传到手机，用文件管理器打开。首次安装需要允许「安装未知应用」。
 
-## 开关说明
+### 验证
 
-设置页的改动会立即写入模块自己的 SharedPreferences，酷狗进程通过模块导出的 ContentProvider 读取，最多 1.5 秒刷新一次。
+```bash
+adb shell dumpsys package com.ruizi.kugouad | findstr versionName
+```
 
-| 开关 | 默认 | 作用 |
-| --- | --- | --- |
-| 总开关 | 开 | 关闭后所有 hook 规则停止工作 |
-| 开屏广告 | 开 | 启动图、闪屏推广位、开屏回调 |
-| 信息流广告 | 开 | 推荐流里插入的广告卡片 |
-| 评论区广告 | 开 | 歌曲评论页里的推广内容 |
-| 我的页横幅 | 开 | 个人中心顶部的运营横幅 |
-| 搜索页 banner | 开 | 搜索结果页顶部和「音乐推」推广位 |
-| 顶部导航栏各项 | 全开 | 控制顶部显示哪几个 tab |
-| 底部导航栏各项 | 只开「首页」「我的」 | 控制底部显示哪几个 tab |
-| 自动签到并领取 | 开 | 进入金币中心后自动完成签到和领取 |
-| 启动时自动进入 | 开 | 酷狗启动后每天自动进一次金币中心 |
+输出应为 `versionName=1.2.0`。桌面上也会出现「酷狗去广Ruizi版」图标，打开是模块的设置页。
 
-底部导航栏如果把「我的」关掉，自动进入金币中心会失效，因为模块需要先切到「我的」才能找到金币中心入口。想用自动任务就留着「我的」。
+注意：这个 APK 只是模块本体和设置界面，单独打开它不会去广告。必须经过下面的 LSPosed 启用步骤。
 
-## 日志与排查
+## 在 LSPosed 里启用
 
-模块会把 hook 结果写到酷狗自己的缓存目录，需要 root 读取：
+1. 打开 LSPosed，进入「模块」。
+2. 找到「酷狗去广Ruizi版」，打开「启用模块」开关。
+3. 点进这个模块的「作用域」，勾选「酷狗音乐」（`com.kugou.android`）。
+4. 返回上一级，再点进去确认一次，勾选状态还在。
+
+模块 Manifest 里已经声明了 `xposedscope`，正常情况下作用域会自动勾上。但重装模块、升级 LSPosed 之后偶尔会丢，装完新版本建议手动确认一次。
+
+作用域只勾酷狗就够了，不要勾系统框架或其他应用。勾了也不会生效，只会增加出问题的范围。
+
+### 验证
+
+- LSPosed 模块列表里，「酷狗去广Ruizi版」显示为已启用。
+- 作用域页面里，`com.kugou.android` 处于勾选状态。
+
+## 强停并重新打开酷狗
+
+模块是在酷狗进程启动时加载的，不重启进程不会生效。
+
+### 方式一：ADB
+
+```bash
+adb shell am force-stop com.kugou.android
+```
+
+### 方式二：系统设置
+
+设置 → 应用 → 酷狗音乐 → 强行停止。
+
+### 验证
+
+强停后执行：
+
+```bash
+adb shell pidof com.kugou.android
+```
+
+没有输出，说明进程已经结束。然后重新打开酷狗，再执行一次，能看到新的 PID，说明进程是重新起来的。
+
+## 确认是否生效
+
+模块没有内置日志查看页面，设置页只有开关。运行日志写在酷狗自己的缓存目录里，看日志需要 Root：
 
 ```bash
 adb shell su -c 'cat /data/data/com.kugou.android/cache/ruizi_hits.log'
 ```
 
-日志里的标记：
+日志每行格式是 `时间 [级别][key] 内容`，三个级别：
 
-- `[OK]`：hook 挂载成功。
-- `[HIT]`：规则本次被触发。
-- `[LOSS]`：目标类或方法没找到，或者执行出错。
+| 级别 | 含义 |
+| --- | --- |
+| `[OK]` | hook 挂载成功，模块已经进到酷狗进程 |
+| `[HIT]` | 规则本次真的被触发 |
+| `[LOSS]` | 目标类或方法没找到，或者执行时出错 |
 
-只想看 logcat 也可以，TAG 是 `KugouAdRuizi`。
+判断方法：
 
-## 已知限制
+1. 日志里出现 `[OK][module]`，说明模块加载成功。
+2. 出现对应场景的 `[OK]`，说明 hook 挂上了。
+3. 只有 `[HIT]` 才代表这次真的拦到了东西。没有广告下发的时候，有 `[OK]` 没 `[HIT]` 是正常的，不代表失效。
+4. 某个场景一条 `[OK]` 都没有，或者出现 `[LOSS]`，才是真的没挂上。
 
-- 只适配酷狗 20.9.3（20933）。其他版本不做保证，升级后大概率失效。
-- 只注入 `com.kugou.android` 主进程。播放器等子进程（例如 `com.kugou.android.support`）不在作用范围内。
-- 信息流广告和搜索页 banner 的规则已经写好，但测试时酷狗没有下发对应广告，真机上没有实际触发过，效果需要等有广告时再确认。
-- 金币中心是 Hippy 页面，自动任务依赖页面 DOM 里的文字和点击节点。酷狗改版后这部分最容易失效。
-- 不处理会员权益、付费歌曲和试听限制，也不修改账号数据。
+也可以看 logcat，TAG 是 `KugouAdRuizi`：
+
+```bash
+adb logcat -s KugouAdRuizi
+```
+
+设置页的开关同样可以用来验证：把总开关关掉，酷狗里已经加载出来的广告不会立刻回来，但新页面不再拦截；重新打开总开关，最多 1.5 秒后新请求会继续按开关处理。
+
+## 各开关说明
+
+开关改动会立即写入模块自己的 SharedPreferences。酷狗进程通过模块导出的 ContentProvider 读取，最多 1.5 秒刷新一次。导航栏的改动会触发主界面重建。
+
+| 开关 | 默认 | 作用 | 怎么验证 |
+| --- | --- | --- | --- |
+| 总开关 | 开 | 关闭后所有 hook 规则停止工作 | 关掉后强停重开，日志里不应再出现新的 `[HIT]` |
+| 开屏广告 | 开 | 启动图、闪屏推广位、开屏回调 | 冷启动酷狗，看是否还有开屏广告；日志看 `splash-gate`、`splash-listener` |
+| 信息流广告 | 开 | 推荐流里插入的广告卡片 | 刷推荐流，看广告卡片是否消失；日志看 `feed-list`、`feed-card` |
+| 评论区广告 | 开 | 歌曲评论页里的推广内容 | 进歌曲评论页，看推广内容是否消失；日志看 `comment` |
+| 我的页横幅 | 开 | 个人中心顶部的运营横幅 | 进「我的」，看顶部横幅是否消失；日志看 `mine` |
+| 搜索页 banner | 开 | 搜索结果页顶部和「音乐推」推广位 | 进搜索页，看顶部推广图是否消失；日志看 `search` |
+| 顶部导航栏各项 | 全开 | 控制顶部显示哪几个 tab | 关掉一个，回到酷狗看顶部 tab 是否减少 |
+| 底部导航栏各项 | 只开「首页」「我的」 | 控制底部显示哪几个 tab | 关掉一个，回到酷狗看底部 tab 是否减少 |
+| 自动签到并领取 | 开 | 进入金币中心后自动签到和领取 | 进金币中心，看是否自动点击；日志看 `coin-sign`、`coin-claim` |
+| 启动时自动进入 | 开 | 酷狗启动后每天自动进一次金币中心 | 第二天首次启动时观察是否自动跳转；日志看 `coin-enter` |
+
+底部导航栏如果把「我的」关掉，自动进入金币中心会失效，因为模块需要先切到「我的」才能找到金币中心入口。想用自动任务就留着「我的」。
+
+金币中心每天只自动进入一次。执行成功后会写一个 `ruizi_coin_done` 缓存标记，当天不会重复进入。想再跑，用设置页的「立即执行一次」。
+
+## 卸载与回滚
+
+模块只作用于酷狗进程，不修改酷狗安装包，也不改系统文件，回滚很简单。
+
+### 先停用，再卸载
+
+1. 打开 LSPosed → 模块 → 酷狗去广Ruizi版，关闭「启用模块」。
+2. 强停酷狗：
+
+   ```bash
+   adb shell am force-stop com.kugou.android
+   ```
+
+3. 卸载模块 APK：
+
+   ```bash
+   adb uninstall com.ruizi.kugouad
+   ```
+
+4. 重新打开酷狗，确认能正常启动、广告恢复，说明模块已经不再注入。
+
+### 清理残留（可选）
+
+模块只在酷狗缓存目录写了两个文件，删不删都不影响使用：
+
+```bash
+adb shell su -c 'rm -f /data/data/com.kugou.android/cache/ruizi_hits.log'
+adb shell su -c 'rm -f /data/data/com.kugou.android/cache/ruizi_coin_done'
+```
+
+`ruizi_hits.log` 是运行日志，`ruizi_coin_done` 是金币中心当天已执行的标记。删除标记后，当天可以再自动进入一次。
+
+### 验证已回滚
+
+```bash
+adb shell pm list packages | findstr com.ruizi.kugouad
+```
+
+没有输出，说明模块已经卸载。LSPosed 模块列表里也不应再有这一项。
+
+### 如果启用后酷狗打不开
+
+先在 LSPosed 里关掉模块并强停酷狗，一般就能恢复。还不行就重启手机。模块只注入酷狗，不会影响开机。
 
 ## 常见问题
 
 ### 模块装了但完全没效果
 
-按顺序检查：
+按顺序检查，每一步都有对应的验证方法：
 
-1. LSPosed 里模块是否启用。
-2. 作用域是否勾了 `com.kugou.android`。模块升级或重装后，LSPosed 有时会丢掉作用域，重新勾一次。
-3. 有没有强停酷狗再打开。只杀后台不算，必须强行停止。
-4. 看 `ruizi_hits.log` 里有没有 `[OK]`。一条都没有，说明模块根本没进酷狗进程，先查 LSPosed 和作用域。
-5. 有 `[OK]` 但某个场景不生效，看对应 key 是不是 `[LOSS]`。
-6. 手机上如果还装了别的酷狗模块，先只留一个，避免 hook 冲突。
+1. LSPosed 里模块是否启用。看模块列表的启用开关。
+2. 作用域是否勾了 `com.kugou.android`。点进作用域页面确认。
+3. 有没有强停酷狗再打开。用 `adb shell pidof com.kugou.android` 确认进程真的重启过。
+4. 酷狗版本是不是 20.9.3（20933）。
+5. 看 `ruizi_hits.log` 里有没有 `[OK][module]`。一条都没有，说明模块没进酷狗进程，回到第 1、2 步。
+6. 有 `[OK]` 但某个场景不生效，看对应 key 是不是 `[LOSS]`。
+7. 手机上如果还装了别的酷狗模块，先只留一个，避免 hook 冲突。
 
 ### 升级酷狗后 hook 失效
 
@@ -155,9 +269,44 @@ adb shell su -c 'cat /data/data/com.kugou.android/cache/ruizi_hits.log'
 
 处理办法：把酷狗版本号、`ruizi_hits.log` 里 `[LOSS]` 那几行一起提 issue。不要指望换个酷狗版本还能原样工作。
 
-### 开屏广告还在
+### 某个页面的广告还在
 
-先看日志里 `splash-gate`、`splash-switch`、`splash-listener` 是否都是 `[OK]`。开屏广告可能走第三方 SDK 的另一条链路，日志里没有 `[HIT]` 就说明没拦到，带上日志反馈。
+先看日志里这个场景的 key：
+
+- 只有 `[OK]`、没有 `[HIT]`：hook 挂上了，但这次没有广告下发，或者广告走了另一条链路。信息流和搜索页目前就属于这种情况，规则写了，测试时没碰到广告，真机没有实际触发过。
+- 出现 `[LOSS]`：目标找不到，通常是酷狗版本不对，或者这个版本改了混淆名。
+- 连 `[OK]` 都没有：检查总开关和对应开关是不是开着。
+
+开屏广告如果还在，先看 `splash-gate`、`splash-switch`、`splash-listener` 是否都是 `[OK]`。开屏可能走第三方 SDK 的另一条链路，没有 `[HIT]` 就说明没拦到，带上日志反馈。
+
+### 酷狗崩溃或闪退
+
+先确认是不是模块引起的：
+
+1. 在 LSPosed 里关掉模块，强停酷狗，再打开。如果不再崩溃，基本可以确定和模块有关。
+2. 抓崩溃日志：
+
+   ```bash
+   adb logcat -c
+   adb shell am force-stop com.kugou.android
+   adb logcat -v time > kugou-log.txt
+   ```
+
+   然后复现崩溃，按 Ctrl+C 停止。
+
+3. 只想看关键部分：
+
+   ```bash
+   adb logcat -d -s KugouAdRuizi AndroidRuntime > kugou-crash.txt
+   ```
+
+4. 同时把模块日志拉出来：
+
+   ```bash
+   adb shell su -c 'cat /data/data/com.kugou.android/cache/ruizi_hits.log' > ruizi_hits.txt
+   ```
+
+提 issue 时带上酷狗版本、手机型号、Android 版本、`kugou-crash.txt` 和 `ruizi_hits.txt`。
 
 ### 金币中心不自动跑
 
@@ -165,6 +314,7 @@ adb shell su -c 'cat /data/data/com.kugou.android/cache/ruizi_hits.log'
 - 确认底部导航栏没有关掉「我的」。
 - 「启动时自动进入」每天只跑一次，跑过之后当天不会再自动进。想再跑点设置页的「立即执行一次」。
 - 金币中心是 Hippy 页面，酷狗改版后 DOM 结构变了也会失效，日志里会有 `coin-page`、`coin-claim` 的 `[LOSS]`。
+- 没登录酷狗账号时，金币中心可能不显示签到入口，先登录再试。
 
 ### 导航栏改了没反应
 
@@ -172,11 +322,28 @@ adb shell su -c 'cat /data/data/com.kugou.android/cache/ruizi_hits.log'
 
 ### 支持其他酷狗版本吗
 
-不支持。只在 20.9.3（20933）上适配和验证。
+不支持。只在 20.9.3（20933）上适配。
+
+### 支持其他应用吗
+
+不支持，模块只处理 `com.kugou.android`。
+
+### 需要 Root 吗，能不能免 Root
+
+必须 Root，并且要装 LSPosed。没有免 Root 方案。
 
 ### 会不会导致封号
 
 模块只改客户端本地行为，但这毕竟不是官方支持的做法。酷狗的用户协议对修改客户端有相关条款，用不用、风险多大，自己判断。
+
+## 已知限制
+
+- 只适配酷狗 20.9.3（20933）。其他版本不做保证，升级后大概率失效。
+- 只注入 `com.kugou.android` 主进程。播放器等子进程（例如 `com.kugou.android.support`）不在作用范围内。
+- 信息流广告和搜索页 banner 的规则已经写好，但测试时酷狗没有下发对应广告，真机上没有实际触发过，效果需要等有广告时再确认。
+- 金币中心是 Hippy 页面，自动任务依赖页面 DOM 里的文字和点击节点。酷狗改版后这部分最容易失效。
+- 模块没有内置日志查看器，排查要读酷狗缓存目录里的文件，需要 Root。
+- 不处理会员权益、付费歌曲和试听限制，也不修改账号数据。
 
 ## 更新日志
 
@@ -198,7 +365,7 @@ adb shell su -c 'cat /data/data/com.kugou.android/cache/ruizi_hits.log'
 
 ## 开源协议与来源
 
-本项目使用 **GNU General Public License v3.0**，完整协议见 [LICENSE](LICENSE)。
+本项目使用 **GNU General Public License v3.0**，完整协议见 [LICENSE](LICENSE)。Copyright (C) 2026 ruizi。
 
 选择 GPL-3.0 的原因：
 
